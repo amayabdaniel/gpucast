@@ -27,6 +27,10 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - --listen=:{{ .Values.service.port }}
+            - --vllm-endpoint={{ .Values.vllm.endpoint }}
+            - --gpu-hourly-rate={{ .Values.gpu.hourlyRate }}
+            - --model={{ .Values.vllm.model }}
+            - --scrape-interval={{ .Values.vllm.scrapeInterval }}
           ports:
             - name: metrics
               containerPort: {{ .Values.service.port }}

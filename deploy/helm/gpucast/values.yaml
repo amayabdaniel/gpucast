@@ -31,3 +31,15 @@ grafanaDashboard:
 
 gpu:
   hourlyRate: 0.80
+
+vllm:
+  # vLLM /metrics endpoint. Empty string → the pod runs in metrics-only
+  # mode (serves /metrics with all registered series at zero). Set to
+  # enable collection, e.g. `--set vllm.endpoint=http://vllm-svc:8000/metrics`.
+  # Metrics-only mode stays a legal deployment choice because operators
+  # may want the exposition surface running before their vLLM instance
+  # is reachable; what this chart did not offer before was the knob to
+  # turn collection ON at all.
+  endpoint: ""
+  model: default
+  scrapeInterval: 15s
