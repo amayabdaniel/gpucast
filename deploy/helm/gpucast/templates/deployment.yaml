@@ -1,20 +1,26 @@
 {{- /*
-  image.tag floating-alias guard. The prior wording tightened the
-  ERROR STRING to "do not use :latest" but the predicate behind it
-  is `required` (non-empty only), so `--set image.tag=latest` — the
-  exact value values.yaml:5-11 is written against — still rendered.
-  A guard's message is a fact claim; a message strictly wider than
-  its predicate certifies a check that does not run. Widen to match:
-  reject the canonical rolling aliases by name, so the stated reason
-  (a rolling tag silently rebinds the running binary, defeats image
-  signing, defeats reproducible incident forensics) is actually
-  served. Empty tag still fails at `required`; a floating tag fails
-  here naming the exact string the operator passed.
+  image.tag floating-alias guard. Compared case-insensitively against
+  the six canonical rolling aliases. The stated rationale in
+  values.yaml:5-11 is operational (silent rebind on pod restart,
+  defeated image signing, degraded incident forensics), and the
+  underlying property is case-blind — `Main` rebinds on restart as
+  much as `main`, and a CI job tagging `:$BRANCH_NAME` against a
+  default branch named `Main` (allowed by every major Git host)
+  lands exactly the class this guard exists to stop. A case-sensitive
+  predicate would create a quieter version of the mismatch the prior
+  commit closed: predicate-vs-INTENT rather than predicate-vs-message.
+
+  aigov carries an independent copy of this same six-alias
+  case-insensitive predicate. The lists are deliberate independent
+  implementations across unrelated repos; sharing a helper would
+  vendor a copy of a guard whose whole subject is unchecked
+  duplicates. What matters is that both lists answer the same way,
+  which the fleet-wide decision settled on 2026-12-04.
 */ -}}
-{{- $tag := required "image.tag is required — pin an immutable tag (e.g. --set image.tag=v0.1.0); floating tags like latest/stable/edge/nightly/main/master defeat image signing and reproducible incident forensics" .Values.image.tag -}}
+{{- $tag := required "image.tag is required — pin an immutable tag (e.g. --set image.tag=v0.1.0); floating aliases (case-insensitive match against latest/stable/edge/nightly/main/master) defeat image signing and reproducible incident forensics" .Values.image.tag -}}
 {{- $floatingTags := list "latest" "stable" "edge" "nightly" "main" "master" -}}
-{{- if has $tag $floatingTags -}}
-{{- fail (printf "image.tag=%q is a floating tag — pin an immutable tag (e.g. --set image.tag=v0.1.0); floating tags defeat image signing and reproducible incident forensics" $tag) -}}
+{{- if has (lower $tag) $floatingTags -}}
+{{- fail (printf "image.tag=%q is a floating alias (case-insensitive match against latest/stable/edge/nightly/main/master) — pin an immutable tag (e.g. --set image.tag=v0.1.0); floating tags defeat image signing and reproducible incident forensics" $tag) -}}
 {{- end -}}
 apiVersion: apps/v1
 kind: Deployment
