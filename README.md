@@ -89,9 +89,28 @@ Ships with PrometheusRule alerts:
 ## Tests
 
 ```bash
-make test    # 45 tests across 2 packages (0 FAIL, 0 SKIP)
+make test    # go test ./... -v -count=1
 make build   # builds to bin/gpucast
 ```
+
+**43 top-level tests** across **3 packages with tests** (`pkg/collector`,
+`pkg/dockerinfra`, `pkg/metrics`; one package has none), 0 subtests, 0 FAIL,
+0 SKIP — measured 2026-12-14. The figure read "45 tests across 2 packages" and
+both halves had drifted.
+
+Reproduce the labels rather than trusting the number:
+
+```bash
+out=$(go test ./... -count=1 -v 2>&1)
+echo "packages with tests: $(echo "$out" | grep -cE '^ok ')"
+echo "top-level:           $(echo "$out" | grep -c '^--- PASS')"
+echo "subtests:            $(echo "$out" | grep -cE '^    --- PASS')"
+echo "FAIL/SKIP:           $(echo "$out" | grep -cE '^(--- |    --- )(FAIL|SKIP)')"
+```
+
+A bare "N tests" is ambiguous between top-level tests, subtest leaves and
+assertions, and the three diverge as soon as anyone adds a table test — which is
+how this line came to be wrong in both numbers at once.
 
 ## License
 
