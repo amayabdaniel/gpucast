@@ -93,10 +93,11 @@ make test    # go test ./... -v -count=1
 make build   # builds to bin/gpucast
 ```
 
-**43 top-level tests** across **3 packages with tests** (`pkg/collector`,
-`pkg/dockerinfra`, `pkg/metrics`; one package has none), 0 subtests, 0 FAIL,
-0 SKIP — measured 2026-12-14. The figure read "45 tests across 2 packages" and
-both halves had drifted.
+**50 top-level tests** across **3 packages with tests** (`pkg/collector`,
+`pkg/dockerinfra`, `pkg/metrics`; `main` has none), 0 subtests, 0 FAIL,
+0 SKIP — measured 2026-12-18. It was 43 on 2026-12-14, and before that the
+figure read "45 tests across 2 packages" with both halves drifted. The +7 is
+`pkg/metrics/forecast_epoch_test.go` (see below).
 
 Reproduce the labels rather than trusting the number:
 
@@ -111,6 +112,51 @@ echo "FAIL/SKIP:           $(echo "$out" | grep -cE '^(--- |    --- )(FAIL|SKIP)
 A bare "N tests" is ambiguous between top-level tests, subtest leaves and
 assertions, and the three diverge as soon as anyone adds a table test — which is
 how this line came to be wrong in both numbers at once.
+
+## Cost forecasting is not wired
+
+`pkg/metrics/forecast.go` (`CostForecaster`) has **zero production callers** —
+`grep -rn NewCostForecaster` finds only its own definition and its tests. It
+exports no Prometheus metric, `main.go` never constructs it, and nothing in the
+metrics table above comes from it. Whether it gets wired or deleted is a
+product call; what follows is what was wrong with it either way, because the
+alternative was that it gets wired later and ships these.
+
+Three defects, all measured 2026-12-18 and all previously green:
+
+| | before | after |
+|---|---|---|
+| Monthly projection | `rate * 24 * 30` → **$720.00** at $1/hr | `rate * 24 * AvgDaysPerMonth` (365.25/12) → **$730.50** |
+| Rate after a vLLM counter reset | **$0.100/hr** against a true $1.000/hr | **$1.000/hr** |
+| `DaysUntilBudget` | **0.0** for three different states | 0.0 plus a `Status` that names which |
+
+- **The month.** 30 days under-reports by **1.44%**, every month, in the
+  direction that does not warn you. inferctl's `cost` command already carries
+  `AvgDaysPerMonth = 30.4375` for exactly this (its STATUS.md records the same
+  1.4% figure), so the constant existed in a sibling repo and not here.
+- **The counter reset.** The README's own `inference_cost_usd` row says vLLM's
+  counters reset on restart, so this is the expected condition, not an edge
+  case. The old code *detected* the reset (`if costDelta < 0 { costDelta =
+  last.costUSD }`) and then divided the post-reset cost by the **pre-reset**
+  elapsed time. On samples `$90 @ 0h, $99 @ 9h, $1 @ 10h` it reported
+  $0.100/hr where the truth was $1.000/hr — a 10× under-report, and the factor
+  is `elapsed_total / elapsed_since_reset`, so it is unbounded. The rate is now
+  taken from the current counter epoch, and `Confidence` counts that epoch's
+  samples rather than every retained one (twenty readings of a counter that has
+  since restarted used to report "high").
+- **The three zeroes.** `DaysUntilBudget` was 0.0 for *no budget configured*,
+  *budget already exceeded*, and *spending nothing, infinite runway*. An alert
+  on `days_until_budget < 1` fires on all three, two of which are the cases
+  that most need not to page anyone. `ForecastResult.Status` now names the
+  state; read it before reading the number.
+
+**Why none of this was caught:** the tests were too loose to see it.
+`TestCostForecaster_BasicForecast` asserted the monthly projection in
+`[600, 840]` — ±17% around $720 — a band that admits both constants, so it
+could not distinguish the thing it looked like it was checking. There was no
+counter-reset test at all. And `TestCostForecaster_ZeroBudget` asserted
+`DaysUntilBudget == 0` under the name "no budget set", which is the defect's
+own specification: the value is right, and it is right for three states.
 
 ## License
 

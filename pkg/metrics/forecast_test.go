@@ -28,8 +28,15 @@ func TestCostForecaster_BasicForecast(t *testing.T) {
 		t.Errorf("expected ~$24/day projected, got $%.2f", result.ProjectedDailyUSD)
 	}
 
-	if result.ProjectedMonthlyUSD < 600 || result.ProjectedMonthlyUSD > 840 {
-		t.Errorf("expected ~$720/mo projected, got $%.2f", result.ProjectedMonthlyUSD)
+	// This band used to be [600, 840] — ±17% around $720 — which admits a
+	// 30-day month (720.00) and the mean Gregorian month (730.50) alike, so it
+	// said nothing about the constant it appeared to be checking. The exact
+	// figures live in TestForecast_MonthlyProjectionUsesTheMeanGregorianMonth,
+	// which builds its samples deterministically; this test's samples start at
+	// time.Now() and drift, so it keeps a band — just one narrow enough that
+	// the 30-day answer is outside it.
+	if result.ProjectedMonthlyUSD < 700 || result.ProjectedMonthlyUSD > 760 {
+		t.Errorf("expected ~$730.50/mo projected, got $%.2f", result.ProjectedMonthlyUSD)
 	}
 }
 
@@ -94,6 +101,12 @@ func TestCostForecaster_ZeroBudget(t *testing.T) {
 	result := f.Forecast(0) // no budget set
 	if result.DaysUntilBudget != 0 {
 		t.Errorf("expected 0 days until budget when no budget set, got %.1f", result.DaysUntilBudget)
+	}
+	// The value above is also what "already over budget" and "spending
+	// nothing" return, so on its own it does not establish which state this
+	// is. The status is what distinguishes them.
+	if result.Status != BudgetNotConfigured {
+		t.Errorf("Status = %q, want %q", result.Status, BudgetNotConfigured)
 	}
 }
 
